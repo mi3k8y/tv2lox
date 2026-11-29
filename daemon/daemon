@@ -1,0 +1,9 @@
+#!/bin/bash
+# Executed by LoxBerry as root at boot from <LBHOMEDIR>/system/daemons/plugins/<pluginname>
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LBHOMEDIR="${LBHOMEDIR:-$(cd "$SELF_DIR/../../.." && pwd)}"
+P="$(basename "$0")"
+CTL="$LBHOMEDIR/bin/plugins/$P/tv2lox_ctl.sh"
+[ -x "$CTL" ] || chmod +x "$CTL" 2>/dev/null
+su loxberry -s /bin/bash -c "LBHOMEDIR='$LBHOMEDIR' '$CTL' start" >/dev/null 2>&1 &
+exit 0

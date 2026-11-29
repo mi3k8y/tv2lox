@@ -1,0 +1,8 @@
+requests>=2.25
+paho-mqtt>=1.6
+panasonic-viera>=0.4.2
+samsungtvws>=2.6
+websocket-client>=1.0
+pycryptodome>=3.10
+xmltodict>=0.12
+aiohttp>=3.8

@@ -1,0 +1,4 @@
+#!/bin/bash
+# $1/$2 = plugin name/folder (LoxBerry); service is stopped by matching its command line
+pkill -f "plugins/${2:-$1}/tv2lox_service.py" 2>/dev/null || pkill -f "tv2lox_service.py" 2>/dev/null
+exit 0

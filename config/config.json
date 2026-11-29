@@ -1,0 +1,9 @@
+{
+  "http_port": 8077,
+  "http_bind": "0.0.0.0",
+  "api_key": "",
+  "poll_interval": 10,
+  "loglevel": "INFO",
+  "mqtt": {"enabled": true, "host": "", "port": 1883, "user": "", "password": "", "topic": "tv2lox"},
+  "tvs": []
+}

@@ -1,0 +1,19 @@
+name: Tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.11"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r bin/requirements.txt websockets amqtt
+      - name: Integration tests (emulated TVs + MQTT broker)
+        run: |
+          printf 'listeners:\n  default:\n    type: tcp\n    bind: 127.0.0.1:18830\nplugins:\n  amqtt.plugins.authentication.AnonymousAuthPlugin:\n    allow_anonymous: true\n' > broker.yaml
+          (amqtt -c broker.yaml &) ; sleep 3
+          python tests/test_integration.py
