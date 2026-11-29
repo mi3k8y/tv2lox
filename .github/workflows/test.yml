@@ -4,16 +4,18 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        python: ["3.9", "3.11"]
+        python: ["3.9", "3.11"]   # 3.9 = LoxBerry on Debian bullseye
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - run: pip install -r bin/requirements.txt websockets amqtt
+      - uses: astral-sh/setup-uv@v6
+      - name: Install Python ${{ matrix.python }} and dependencies
+        run: |
+          uv venv -p ${{ matrix.python }} .venv
+          uv pip install -p .venv/bin/python -r bin/requirements.txt websockets amqtt
       - name: Integration tests (emulated TVs + MQTT broker)
         run: |
           printf 'listeners:\n  default:\n    type: tcp\n    bind: 127.0.0.1:18830\nplugins:\n  amqtt.plugins.authentication.AnonymousAuthPlugin:\n    allow_anonymous: true\n' > broker.yaml
-          (amqtt -c broker.yaml &) ; sleep 3
-          python tests/test_integration.py
+          (.venv/bin/amqtt -c broker.yaml > broker.log 2>&1 &) ; sleep 4
+          .venv/bin/python tests/test_integration.py
