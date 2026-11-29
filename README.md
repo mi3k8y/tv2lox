@@ -2,7 +2,7 @@
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-jan__hajek-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/jan_hajek)
 
-A [LoxBerry](https://wiki.loxberry.de) plugin that connects **Panasonic**, **Philips** and **Samsung** smart TVs to a **Loxone Miniserver** – local network only, no cloud.
+A [LoxBerry](https://wiki.loxberry.de) plugin ([LoxWiki page](https://wiki.loxberry.de/plugins/tv2lox/start)) that connects **Panasonic**, **Philips** and **Samsung** smart TVs to a **Loxone Miniserver** – local network only, no cloud.
 
 | Brand | Protocol | Pairing | Status | Control |
 |---|---|---|---|---|
