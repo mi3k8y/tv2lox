@@ -1,20 +1,27 @@
 name: Release
+# Publish a GitHub release (tag vX.Y.Z) -> this workflow builds the plugin ZIP and attaches it.
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag, e.g. v0.4.0"
+        required: true
 permissions:
   contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
       - name: Build plugin ZIP
-        run: ./build.sh "${GITHUB_REF_NAME#v}"
-      - name: Publish GitHub release
+        run: ./build.sh "${TAG#v}"
+      - name: Attach ZIP to release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          V="${GITHUB_REF_NAME#v}"
-          NOTES=$(awk "/^## \\[?${V}\\]?/{f=1;next} /^## /{f=0} f" CHANGELOG.md)
-          gh release create "$GITHUB_REF_NAME" "tv2lox_v${V}.zip" --title "TV2Lox ${V}" --notes "${NOTES:-Release ${V}}"
+        run: gh release upload "$TAG" "tv2lox_v${TAG#v}.zip" --clobber

@@ -64,7 +64,7 @@ The complete list per TV is in the plugin (**Command reference**) and as JSON at
 - Samsung Art Mode API availability depends on firmware (missing in some 2022–2023 firmwares) – the plugin falls back to a short Power key press.
 
 ## Development
-`tests/test_integration.py` runs the service against emulated Panasonic / Philips / Samsung (incl. The Frame) TVs and an MQTT broker (see `.github/workflows/test.yml`). `./build.sh` builds the plugin ZIP; pushing a `v*` tag builds the GitHub release automatically.
+`tests/test_integration.py` runs the service against emulated Panasonic / Philips / Samsung (incl. The Frame) TVs and an MQTT broker (see `.github/workflows/test.yml`). `./build.sh` builds the plugin ZIP; publishing a GitHub release (tag `vX.Y.Z`) attaches the built ZIP automatically.
 
 ## Disclaimer
 Unofficial community project, **not affiliated with, endorsed by or supported by Panasonic, Philips/TP Vision or Samsung**. It uses local, partly undocumented TV interfaces that may change with firmware updates. Trademarks belong to their owners. Use at your own risk.
