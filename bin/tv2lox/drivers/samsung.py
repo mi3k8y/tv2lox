@@ -26,6 +26,9 @@ class SamsungTV(TVDriver):
         "input", "app", "channel_up", "channel_down", "art",
     )
 
+    #: consecutive failed status queries before the TV is reported offline / art state is dropped
+    FAIL_LIMIT = 3
+
     def __init__(self, cfg, store_secret):
         super().__init__(cfg, store_secret)
         self.ws_port = int(cfg.get("port", 8002))
@@ -34,14 +37,30 @@ class SamsungTV(TVDriver):
             "upnp_url", "http://%s:9197/upnp/control/RenderingControl1" % self.host
         )
         self._ws = None
-        self._lock = threading.Lock()
+        self._ws_last_io = 0.0
+        # TVs silently drop idle remote-control sockets; reopen before use after this many seconds
+        self.ws_idle_reconnect = float(cfg.get("ws_idle_reconnect", 30))
+        self._lock = threading.RLock()
         self._apps = {}
         self._http = http_session()
+        # --- The Frame / Art Mode
         self._art = None
+        self._art_lock = threading.RLock()
+        self._art_last_io = 0.0
         self._frame = cfg.get("frame")  # None = autodetect from REST FrameTVSupport
-        # What "power off" does on The Frame: "off" = full power off (long press), "art" = Art Mode
-        self.frame_off = str(cfg.get("frame_off_mode", "off")).lower()
+        # The Frame answers slowly on the art channel -> generous websocket timeout
+        self.art_timeout = float(cfg.get("art_timeout", 15))
+        self.keepalive = float(cfg.get("art_keepalive", 20))
+        # art/off: "off" = full power-off (long press, only screen-off state Samsung offers),
+        #          "tv"  = leave Art Mode to the normal TV picture (short press equivalent)
+        self.art_off_mode = str(cfg.get("frame_art_off", "off")).lower()
         self.hold_seconds = float(cfg.get("power_hold_seconds", 3.5))
+        self.wake_timeout = float(cfg.get("wake_timeout", 20))
+        self.retry_delay = float(cfg.get("art_retry_delay", 5))
+        self._rest_fail = 0
+        self._art_fail = 0
+        self._stop = threading.Event()
+        self._ka_thread = None
 
     def is_paired(self):
         # Port 8001 (old models) needs no token. 8002 needs the token obtained on first connect.
@@ -51,6 +70,12 @@ class SamsungTV(TVDriver):
     def _remote(self):
         if SamsungTVWS is None:
             raise DriverError("python package samsungtvws is not installed")
+        if self._ws is not None and time.time() - self._ws_last_io > self.ws_idle_reconnect:
+            try:
+                self._ws.close()
+            except Exception:
+                pass
+            self._ws = None
         if self._ws is None:
             self._ws = SamsungTVWS(
                 self.host,
@@ -74,6 +99,7 @@ class SamsungTV(TVDriver):
                 try:
                     remote = self._remote()
                     result = getattr(remote, fn)(*args)
+                    self._ws_last_io = time.time()
                     self._store_token()
                     return result
                 except Exception as exc:
@@ -104,6 +130,7 @@ class SamsungTV(TVDriver):
         return cmds
 
     def _art_remote(self):
+        """One persistent art-channel connection (com.samsung.art-app), reused for every request."""
         from samsungtvws.art import SamsungTVArt
 
         if self._art is None:
@@ -111,26 +138,62 @@ class SamsungTV(TVDriver):
                 self.host,
                 token=self.secret("token"),
                 port=self.ws_port,
-                timeout=float(self.cfg.get("art_timeout", 5)),
+                timeout=self.art_timeout,
                 name=self.cfg.get("pair_name", "LoxBerry"),
             )
+            self._start_keepalive()
         return self._art
 
-    def _art_call(self, fn, *args):
-        with self._lock:
-            for attempt in (0, 1):
+    def _drop_art(self):
+        try:
+            if self._art is not None:
+                self._art.close()
+        except Exception:
+            pass
+        self._art = None
+
+    def _art_call(self, fn, *args, retry=True):
+        with self._art_lock:
+            attempts = (0, 1) if retry else (0,)
+            for attempt in attempts:
                 try:
-                    return getattr(self._art_remote(), fn)(*args)
+                    result = getattr(self._art_remote(), fn)(*args)
+                    self._art_last_io = time.time()
+                    return result
                 except Exception as exc:
-                    try:
-                        if self._art:
-                            self._art.close()
-                    except Exception:
-                        pass
-                    self._art = None
-                    if attempt == 1:
+                    self._drop_art()  # a timed-out channel is unusable, reconnect next time
+                    if attempt == attempts[-1]:
                         raise DriverError("Samsung Art Mode API %s failed: %s" % (fn, exc))
+                    LOG.debug("Art API %s failed (%s), reconnecting", fn, exc)
         return None
+
+    def _start_keepalive(self):
+        if self.keepalive <= 0 or (self._ka_thread and self._ka_thread.is_alive()):
+            return
+        self._ka_thread = threading.Thread(target=self._keepalive_loop, name="art-keepalive", daemon=True)
+        self._ka_thread.start()
+
+    def _keepalive_loop(self):
+        """Websocket ping on the idle art channel so the TV does not drop it between commands."""
+        while not self._stop.wait(self.keepalive / 2.0):
+            if self._art is None or time.time() - self._art_last_io < self.keepalive:
+                continue
+            if not self._art_lock.acquire(timeout=1):
+                continue
+            try:
+                conn = getattr(self._art, "connection", None) if self._art else None
+                if conn is not None:
+                    conn.ping("tv2lox")
+                    self._art_last_io = time.time()
+            except Exception as exc:
+                LOG.debug("Art keep-alive failed (%s) - channel will be reopened", exc)
+                self._drop_art()
+            finally:
+                self._art_lock.release()
+
+    def close(self):
+        self._stop.set()
+        self._drop_art()
 
     def get_artmode(self):
         return str(self._art_call("get_artmode")).lower() == "on"
@@ -139,11 +202,13 @@ class SamsungTV(TVDriver):
         self._art_call("set_artmode", "on" if on else "off")
 
     def hold_power(self):
-        """Long press = full power off on The Frame (Samsung: hold Power ~3 s)."""
+        """Long press = full power off on The Frame (Samsung: hold Power ~3 s). Never uses the Art API."""
+        self._drop_art()
         with self._lock:
             for attempt in (0, 1):
                 try:
                     self._remote().hold_key("KEY_POWER", self.hold_seconds)
+                    self._ws_last_io = time.time()
                     self._store_token()
                     return True
                 except Exception as exc:
@@ -156,6 +221,80 @@ class SamsungTV(TVDriver):
                     if attempt == 1:
                         raise DriverError("Samsung hold KEY_POWER failed: %s" % exc)
         return True
+
+    # -- reachability / wake-up
+    def _rest_state(self):
+        """PowerState from REST ('on'/'standby') or None when the TV does not answer."""
+        try:
+            return str(self.device_info().get("device", {}).get("PowerState", "on")).lower()
+        except Exception:
+            return None
+
+    def _reachable(self):
+        return port_open(self.host, self.ws_port, 1.5) and self._rest_state() is not None
+
+    def wake(self):
+        """Wake-on-LAN and wait (max wake_timeout) until the websocket port and REST answer."""
+        if self._reachable():
+            return True
+        LOG.info("[%s] TV not reachable - sending Wake-on-LAN", self.cfg.get("id"))
+        self.wol()
+        deadline = time.time() + self.wake_timeout
+        while time.time() < deadline:
+            time.sleep(1)
+            if self._reachable():
+                time.sleep(float(self.cfg.get("wake_settle", 2)))  # services start after the port
+                return True
+            if int(deadline - time.time()) % 5 == 0:
+                self.wol()  # repeat the magic packet, the NIC may miss the first one
+        raise DriverError("TV did not wake up within %ds (check MAC, 'Power On with Mobile')" % self.wake_timeout)
+
+    def _wait_power_on(self, timeout=10):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self._rest_state() == "on":
+                return True
+            time.sleep(1)
+        return False
+
+    def _art_on_once(self):
+        self.wake()
+        state = self._rest_state()
+        if state != "on":
+            # Screen off but network alive: try the Art API first, then a short Power press.
+            try:
+                self.set_artmode(True)
+            except DriverError as exc:
+                LOG.debug("set_artmode from standby failed: %s", exc)
+            if not self._wait_power_on(6):
+                self._key("KEY_POWER")
+                if not self._wait_power_on(10):
+                    raise DriverError("TV stays in standby after Power")
+        if not self.get_artmode():
+            self.set_artmode(True)
+            time.sleep(1)
+            if not self.get_artmode():
+                raise DriverError("TV did not enter Art Mode")
+        return True
+
+    def art_on(self):
+        try:
+            return self._art_on_once()
+        except DriverError as exc:
+            LOG.warning("[%s] art on failed (%s) - retrying in %ss", self.cfg.get("id"), exc, self.retry_delay)
+            time.sleep(self.retry_delay)
+            return self._art_on_once()
+
+    def art_off(self):
+        state = self._rest_state()
+        if state is None or state == "standby":
+            return True  # already dark
+        if self.art_off_mode == "tv":
+            if self.state.get("artmode"):
+                self.set_artmode(False)
+            return True
+        # "off": the only dark state on The Frame is the full power-off (long press)
+        return self.hold_power()
 
     # ------------------------------------------------------------ pairing
     def pair_start(self):
@@ -190,11 +329,21 @@ class SamsungTV(TVDriver):
         return resp.json()
 
     def poll(self):
+        prev = dict(self.state)
         st = {"online": False, "power": False, "paired": self.is_paired()}
         try:
             info = self.device_info()
-        except Exception:
+            self._rest_fail = 0
+        except Exception as exc:
+            self._rest_fail += 1
+            if prev.get("online") and self._rest_fail < self.FAIL_LIMIT:
+                LOG.debug("Samsung REST failed %d/%d (%s) - keeping last state", self._rest_fail, self.FAIL_LIMIT, exc)
+                prev["stale"] = self._rest_fail
+                return prev
             self._ws = None
+            self._drop_art()
+            if self._frame:
+                st.update(frame=True, artmode=False, mode="off", mode_num=0)
             return st
         st["online"] = True
         device = info.get("device", {})
@@ -205,16 +354,21 @@ class SamsungTV(TVDriver):
         st["power"] = power_state == "on"
         if self._frame:
             st["frame"] = True
-            st["artmode"] = False
+            artmode = False
             if st["power"]:
                 try:
-                    st["artmode"] = self.get_artmode()
+                    artmode = self.get_artmode()
+                    self._art_fail = 0
                 except DriverError as exc:
-                    LOG.debug("Samsung art status: %s", exc)
-                    st["artmode"] = bool(self.state.get("artmode"))
-            if st["artmode"]:
+                    self._art_fail += 1
+                    artmode = bool(prev.get("artmode"))
+                    if self._art_fail >= self.FAIL_LIMIT:
+                        st["error"] = "Art Mode status unavailable: %s" % exc
+                    LOG.debug("Samsung art status failed %d/%d: %s", self._art_fail, self.FAIL_LIMIT, exc)
+            st["artmode"] = artmode
+            if artmode:
                 st["power"] = False  # screen shows art, TV content is off
-            st["mode"] = "art" if st["artmode"] else ("on" if st["power"] else "off")
+            st["mode"] = "art" if artmode else ("on" if st["power"] else "off")
             st["mode_num"] = {"off": 0, "art": 1, "on": 2}[st["mode"]]
         if st["power"]:
             try:
@@ -226,20 +380,29 @@ class SamsungTV(TVDriver):
 
     # ------------------------------------------------------------ commands
     def power_on(self):
+        """Normal TV picture: from Art Mode, network standby or deep sleep (Wake-on-LAN)."""
+        if self._frame:
+            self.wake()
+            state = self._rest_state()
+            if state != "on":
+                self._key("KEY_POWER")
+                if not self._wait_power_on(10):
+                    raise DriverError("TV stays in standby after Power")
+            try:
+                if self.get_artmode():
+                    self.set_artmode(False)
+            except DriverError:
+                if self.state.get("artmode"):
+                    self._key("KEY_POWER")  # short press toggles Art -> TV
+            return True
         st = self.poll()
         if st.get("power"):
-            return True
-        if st.get("artmode"):  # The Frame showing art -> leave Art Mode = TV content
-            try:
-                self.set_artmode(False)
-            except DriverError:
-                self._key("KEY_POWER")  # short press toggles Art -> TV
             return True
         if st.get("online"):  # network standby (2019+): KEY_POWER wakes it
             self._key("KEY_POWER")
             return True
         self.wol()
-        deadline = time.time() + 20
+        deadline = time.time() + self.wake_timeout
         while time.time() < deadline:
             time.sleep(1.5)
             if port_open(self.host, self.rest_port, 1):
@@ -247,36 +410,22 @@ class SamsungTV(TVDriver):
         raise DriverError("TV did not wake up (enable 'Power On with Mobile'/WoL and set the MAC)")
 
     def power_off(self):
-        st = self.poll()
-        if not self._frame:
-            if st.get("power"):
-                self._key("KEY_POWER")
-            return True
-        # The Frame: short press only toggles TV <-> Art Mode
-        if self.frame_off == "art":
-            if st.get("power"):
-                self.cmd_art("on")
-            return True
-        if st.get("power") or st.get("artmode"):
-            self.hold_power()
+        """Full power-off. On The Frame a long press - no Art API call (it times out on a dozing TV)."""
+        state = self._rest_state()
+        if state is None:
+            return True  # already off / unreachable
+        if self._frame:
+            return self.hold_power()
+        if state == "on":
+            self._key("KEY_POWER")
         return True
 
     def cmd_art(self, value):
-        """The Frame Art Mode on/off/toggle (Art API, fallback short KEY_POWER)."""
-        st = self.state
+        """The Frame Art Mode: on = wake if needed and show art; off = see frame_art_off."""
         if not self._frame:
             raise DriverError("This Samsung is not a Frame TV (no Art Mode)")
-        target = parse_bool(value if value not in (None, "") else "toggle", st.get("artmode"))
-        if not st.get("online"):
-            raise DriverError("TV is off - switch it on first")
-        try:
-            self.set_artmode(target)
-        except DriverError:
-            if bool(st.get("artmode")) != target and (st.get("power") or st.get("artmode")):
-                self._key("KEY_POWER")
-            else:
-                raise
-        return True
+        target = parse_bool(value if value not in (None, "") else "toggle", self.state.get("artmode"))
+        return self.art_on() if target else self.art_off()
 
     def cmd_power_hold(self, value=None):
         return self.hold_power()

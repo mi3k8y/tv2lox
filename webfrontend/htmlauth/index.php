@@ -238,13 +238,13 @@ function addRow(t) {
   tr.innerHTML = '<td><input type="text" data-role="none" class="f_id" value="' + esc(t.id || '') + '" placeholder="obyvak"></td>' +
     '<td><input type="text" data-role="none" class="f_name" value="' + esc(t.name || '') + '"></td>' +
     '<td><select data-role="none" class="f_brand"><option value="panasonic">Panasonic</option><option value="philips">Philips</option><option value="samsung">Samsung</option></select>' +
-    '<select data-role="none" class="f_frameoff" title="The Frame: co dělá Vyp" style="margin-top:4px"><option value="off">Frame: Vyp = úplně vypnout</option><option value="art">Frame: Vyp = Art Mode</option></select></td>' +
+    '<select data-role="none" class="f_frameoff" title="The Frame: co dělá art/off (power/off vždy úplně vypne)" style="margin-top:4px"><option value="off">Frame: Art vyp = zhasnout (úplně vypnout)</option><option value="tv">Frame: Art vyp = TV obraz</option></select></td>' +
     '<td><input type="text" data-role="none" class="f_host" value="' + esc(t.host || '') + '" placeholder="192.168.0.x"></td>' +
     '<td><input type="text" data-role="none" class="f_mac" value="' + esc(t.mac || '') + '" placeholder="aa:bb:cc:dd:ee:ff"></td>' +
     '<td><input type="checkbox" data-role="none" class="f_en" ' + (t.enabled === false ? '' : 'checked') + '></td>' +
     '<td><button data-role="none" class="danger" onclick="this.closest(\'tr\').remove()">×</button></td>';
   tr.querySelector('.f_brand').value = t.brand || 'panasonic';
-  tr.querySelector('.f_frameoff').value = t.frame_off_mode || 'off';
+  tr.querySelector('.f_frameoff').value = t.frame_art_off || 'off';
   var syncFrame = function () { tr.querySelector('.f_frameoff').style.display = tr.querySelector('.f_brand').value === 'samsung' ? '' : 'none'; };
   tr.querySelector('.f_brand').addEventListener('change', syncFrame); syncFrame();
   tr._orig = t;
@@ -270,7 +270,7 @@ function collect() {
     o.id = tr.querySelector('.f_id').value.trim(); o.name = tr.querySelector('.f_name').value.trim();
     o.brand = tr.querySelector('.f_brand').value; o.host = tr.querySelector('.f_host').value.trim();
     o.mac = tr.querySelector('.f_mac').value.trim(); o.enabled = tr.querySelector('.f_en').checked;
-    if (o.brand === 'samsung') { o.frame_off_mode = tr.querySelector('.f_frameoff').value; } else { delete o.frame_off_mode; }
+    delete o.frame_off_mode; if (o.brand === 'samsung') { o.frame_art_off = tr.querySelector('.f_frameoff').value; } else { delete o.frame_art_off; }
     if (!o.name) o.name = o.id || o.host;
     if (o.host) tvs.push(o);
   });
@@ -319,7 +319,7 @@ function renderHelp() {
     '<p><b>Ovládání (virtuální výstup)</b>: adresa <code>http://' + esc(host) + ':' + port + '</code>, příkaz např. ' +
     '<code>/api/cmd/&lt;id&gt;/power/on' + esc(key) + '</code>, <code>/api/cmd/&lt;id&gt;/volume/&lt;v&gt;' + esc(key) + '</code>, ' +
     '<code>/api/cmd/&lt;id&gt;/input/hdmi1</code>, <code>/api/cmd/&lt;id&gt;/key/&lt;KLÁVESA&gt;</code>, <code>/api/cmd/&lt;id&gt;/app/Netflix</code>, ' +
-    '<code>/api/cmd/&lt;id&gt;/ambilight_color/&lt;v&gt;</code> (Philips, přímo výstup barevného bloku), <code>/api/cmd/&lt;id&gt;/art/on|off</code> (Samsung The Frame; <code>power/off</code> = dlouhý stisk = úplné vypnutí, lze přepnout na Art Mode u TV níže). Hotové šablony stáhneš u každé TV nahoře (Loxone Config → Virtuální výstupy → Import šablony).</p>' +
+    '<code>/api/cmd/&lt;id&gt;/ambilight_color/&lt;v&gt;</code> (Philips, přímo výstup barevného bloku), <code>/api/cmd/&lt;id&gt;/art/on|off</code> (Samsung The Frame; <code>power/off</code> = vždy dlouhý stisk = úplné vypnutí; <code>art/on</code> TV v případě potřeby probudí přes Wake-on-LAN). Hotové šablony stáhneš u každé TV nahoře (Loxone Config → Virtuální výstupy → Import šablony).</p>' +
     '<p><b>Stav přes MQTT</b>: topicy <code>' + esc(topic) + '/&lt;id&gt;/power|online|volume|mute|paired|ambilight|app|error</code> (0/1, %), u The Frame navíc <code>artmode</code> (0/1) a <code>mode_num</code> (0 vyp, 1 art, 2 TV), ' +
     'v MQTT Gateway přihlas <code>' + esc(topic) + '/+/+</code>. Příkazy: <code>' + esc(topic) + '/&lt;id&gt;/cmd/&lt;příkaz&gt;</code> s hodnotou v payloadu.</p>' +
     '<p><b>Stav bez MQTT</b>: virtuální HTTP vstup na <code>http://' + esc(host) + ':' + port + '/api/tv/&lt;id&gt;</code> (šablona XML nahoře).</p>';

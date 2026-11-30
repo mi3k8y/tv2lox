@@ -205,10 +205,18 @@ class PanasonicEmu:
 class SamsungEmu:
     """Samsung Tizen TV. frame=True emulates The Frame: short Power = TV<->Art, hold >=3 s = off."""
 
-    def __init__(self, rest_port, ws_port, upnp_port, frame=False):
+    def __init__(self, rest_port, ws_port, upnp_port, frame=False, wol_port=None):
         self.keys = []
         self.frame = frame
         self.state = {"PowerState": "on", "volume": 11, "mute": False, "art": False}
+        # Frame realism knobs
+        self.deep = False          # deep sleep after full power-off: REST 503, websocket refused
+        self.deep_sleep = frame    # a full power-off sends the Frame into deep sleep
+        self.art_delay = 0.0       # seconds before answering art-channel requests (slow Frame)
+        self.fail_rest = 0         # next N REST requests fail
+        self.ignore_next_art_set = 0
+        self.art_set_calls = 0
+        self.wol_packets = 0
         emu = self
 
         class R(BaseHTTPRequestHandler):
@@ -216,6 +224,13 @@ class SamsungEmu:
                 pass
 
             def do_GET(self):
+                if emu.deep or emu.fail_rest > 0:
+                    if emu.fail_rest > 0:
+                        emu.fail_rest -= 1
+                    self.send_response(503)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 body = json.dumps({"device": {"PowerState": emu.state["PowerState"],
                                               "modelName": "QE43LS03AAUXXH" if emu.frame else "QE55Q90R",
                                               "FrameTVSupport": "true" if emu.frame else "false",
@@ -248,6 +263,23 @@ class SamsungEmu:
         self.rest = _serve(R, rest_port)
         self.upnp = _serve(R, upnp_port)
         threading.Thread(target=self._ws_thread, args=(ws_port,), daemon=True).start()
+        if wol_port:
+            threading.Thread(target=self._wol_thread, args=(wol_port,), daemon=True).start()
+
+    def _wol_thread(self, port):
+        import socket
+        import time as _t
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind(("127.0.0.1", port))
+        while True:
+            data, _ = sock.recvfrom(1024)
+            if data[:6] == b"\xff" * 6:
+                self.wol_packets += 1
+                if self.deep:
+                    _t.sleep(2)  # NIC/network stack wakes up, screen stays dark
+                    self.deep = False
+                    self.state["PowerState"] = "standby"
 
     def _ws_thread(self, port):
         import websockets
@@ -256,6 +288,9 @@ class SamsungEmu:
 
         async def handler(ws):
             path = getattr(getattr(ws, "request", None), "path", None) or getattr(ws, "path", "")
+            if self.deep:
+                await ws.close()
+                return
             await ws.send(json.dumps({"event": "ms.channel.connect", "data": {"token": "98765432"}}))
             if "art-app" in path:
                 await ws.send(json.dumps({"event": "ms.channel.ready", "data": {}}))
@@ -265,10 +300,18 @@ class SamsungEmu:
                 if data.get("method") == "ms.channel.emit":
                     req = json.loads(data["params"]["data"])
                     out = {"request_id": req["request_id"], "id": req["id"]}
+                    if self.art_delay:
+                        await asyncio.sleep(self.art_delay)
                     if req["request"] == "get_artmode_status":
                         out.update(event="artmode_status", value="on" if self.state["art"] else "off")
                     elif req["request"] == "set_artmode_status":
-                        self.state["art"] = req["value"] == "on"
+                        self.art_set_calls += 1
+                        if self.ignore_next_art_set:
+                            self.ignore_next_art_set -= 1
+                        else:
+                            self.state["art"] = req["value"] == "on"
+                            if req["value"] == "on":
+                                self.state["PowerState"] = "on"  # art shows -> screen on
                         self.keys.append("ART:" + req["value"])
                         out.update(event="artmode_status", value=req["value"])
                     await ws.send(json.dumps({"event": "d2d_service_message", "data": json.dumps(out)}))
@@ -284,6 +327,8 @@ class SamsungEmu:
                         if self.frame:
                             if held >= 2.5:
                                 st["PowerState"], st["art"] = "standby", False
+                                if self.deep_sleep:
+                                    self.deep = True
                             elif st["PowerState"] != "on":
                                 st["PowerState"], st["art"] = "on", False
                             else:

@@ -32,8 +32,8 @@ def port_open(host, port, timeout=1.5):
         return False
 
 
-def send_wol(mac, broadcast="255.255.255.255", port=9):
-    """Send a Wake-on-LAN magic packet."""
+def send_wol(mac, broadcast="255.255.255.255", port=9, host=None):
+    """Send a Wake-on-LAN magic packet (broadcast + optional unicast to the TV's last IP)."""
     if not mac:
         raise DriverError("MAC address not configured - Wake-on-LAN impossible")
     clean = mac.replace(":", "").replace("-", "").replace(".", "").strip()
@@ -42,11 +42,16 @@ def send_wol(mac, broadcast="255.255.255.255", port=9):
     payload = bytes.fromhex("FF" * 6 + clean * 16)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for target in {broadcast, "255.255.255.255"}:
-            try:
-                sock.sendto(payload, (target, port))
-            except OSError as exc:
-                LOG.debug("WOL to %s failed: %s", target, exc)
+        targets = {broadcast, "255.255.255.255"}
+        if host:
+            targets.add(host)
+        ports = {int(port), 9} if int(port) in (7, 9) else {int(port)}
+        for target in targets:
+            for p in ports:
+                try:
+                    sock.sendto(payload, (target, p))
+                except OSError as exc:
+                    LOG.debug("WOL to %s:%s failed: %s", target, p, exc)
     return True
 
 
@@ -118,8 +123,12 @@ class TVDriver:
     def available_commands(self):
         return list(self.commands)
 
+    def close(self):
+        """Release background resources (connections, threads) when the TV is rebuilt."""
+
     def wol(self):
-        return send_wol(self.mac, self.cfg.get("broadcast", "255.255.255.255"))
+        return send_wol(self.mac, self.cfg.get("broadcast", "255.255.255.255"),
+                        int(self.cfg.get("wol_port", 9)), self.host)
 
     # ------------------------------------------------------------------ API
     def poll(self):

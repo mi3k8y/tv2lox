@@ -42,9 +42,10 @@ BRAND = {
 }
 
 FRAME = {
-    "power": ("Zap = TV obraz (z Art Mode i ze standby); Vyp = dle nastavení: úplné vypnutí (dlouhý stisk) "
-              "nebo Art Mode", ONOFF, "on"),
-    "art": ("Art Mode zapnout / vypnout (Art API, záloha krátký stisk Power)", ONOFF, "on"),
+    "power": ("Zap = TV obraz (z Art Mode, pohotovosti i hlubokého spánku přes WoL); Vyp = vždy úplné "
+              "vypnutí (dlouhý stisk Power, bez Art API)", ONOFF, "on"),
+    "art": ("Art Mode: on = probudit (WoL, čeká na port 8002) a zobrazit art, 1× opakuje; off = dle "
+            "nastavení TV: zhasnout (dlouhý stisk) nebo přepnout na TV obraz", ONOFF, "on"),
     "power_hold": ("Dlouhý stisk Power = úplné vypnutí", "", None),
 }
 

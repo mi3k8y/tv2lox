@@ -48,7 +48,7 @@ Address `http://<loxberry>:8077`, commands (GET):
 | app | `/api/cmd/<id>/app/Netflix` |
 | key | `/api/cmd/<id>/key/<KEY>` (Panasonic `NRC_…` or shortcuts, Philips `Home`…, Samsung `KEY_…`) |
 | Ambilight (Philips) | `/ambilight/on\|off`, `/ambilight_style/FOLLOW_VIDEO:STANDARD`, `/ambilight_color/<v>` (Loxone RGB, `#ff8800`, `255,136,0`) |
-| Art Mode (The Frame) | `/api/cmd/<id>/art/on\|off`; `power/off` = full power-off (configurable: Art Mode) |
+| Art Mode (The Frame) | `/api/cmd/<id>/art/on\|off` – `art/on` wakes the TV (Wake-on-LAN, waits for port 8002) and shows art; `art/off` blanks the screen (long press) or switches to the TV picture (setting); `power/off` = always full power-off |
 
 The complete list per TV is in the plugin (**Command reference**) and as JSON at `/api/commands/<id>`.
 
@@ -62,6 +62,7 @@ The complete list per TV is in the plugin (**Command reference**) and as JSON at
 - Waking a TV from deep standby needs Wake-on-LAN (MAC) and the corresponding TV setting.
 - Philips fixed Ambilight colour is experimental (model dependent); Samsung absolute volume uses UPnP and may not work on every model.
 - Samsung Art Mode API availability depends on firmware (missing in some 2022–2023 firmwares) – the plugin falls back to a short Power key press.
+- The Frame has no "screen off, network on" state: Samsung only offers Art ↔ TV (short press) and full power-off (long press). `art/off` therefore powers the Frame off and `art/on` wakes it with Wake-on-LAN – set the MAC address and enable "Power On with Mobile" on the TV.
 
 ## Development
 `tests/test_integration.py` runs the service against emulated Panasonic / Philips / Samsung (incl. The Frame) TVs and an MQTT broker (see `.github/workflows/test.yml`). `./build.sh` builds the plugin ZIP; publishing a GitHub release (tag `vX.Y.Z`) attaches the built ZIP automatically.

@@ -14,7 +14,7 @@ from . import commands as cmdref, discovery, loxone
 from .drivers import BRANDS, DriverError, PairingRequired, create_driver
 
 LOG = logging.getLogger("tv2lox")
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 DEFAULT_CONFIG = {
     "http_port": 8077,
@@ -326,6 +326,10 @@ class Manager:
             for tv in self.tvs.values():
                 tv.stop.set()
                 tv.wake.set()
+                try:
+                    tv.driver.close()
+                except Exception:
+                    pass
             self.tvs = {}
             for cfg in self.config.data["tvs"]:
                 if cfg.get("enabled", True) is False:
