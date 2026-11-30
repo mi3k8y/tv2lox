@@ -14,7 +14,7 @@ from . import commands as cmdref, discovery, loxone
 from .drivers import BRANDS, DriverError, PairingRequired, create_driver
 
 LOG = logging.getLogger("tv2lox")
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 
 DEFAULT_CONFIG = {
     "http_port": 8077,
@@ -225,6 +225,7 @@ class MqttBridge:
         if not creds["host"]:
             creds = loxberry_mqtt_credentials(self.manager.config.path) or {"host": "localhost", "port": 1883, "user": "", "password": ""}
         self.base = (cfg.get("topic") or "tv2lox").strip("/")
+        self._write_gateway_subscriptions()
         try:
             client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="tv2lox-%d" % os.getpid())
         except AttributeError:  # paho-mqtt < 2.0
@@ -240,6 +241,22 @@ class MqttBridge:
         LOG.info("MQTT connecting to %s:%s as '%s'", creds["host"], creds["port"], creds.get("user", ""))
         client.connect_async(creds["host"], int(creds["port"]), keepalive=60)
         client.loop_start()
+
+    def _write_gateway_subscriptions(self):
+        """mqtt_subscriptions.cfg for the LoxBerry MQTT Gateway, following the configured topic."""
+        path = os.path.join(os.path.dirname(os.path.abspath(self.manager.config.path)), "mqtt_subscriptions.cfg")
+        content = "%s/+/+\n%s/daemon\n" % (self.base, self.base)
+        try:
+            with open(path) as fh:
+                if fh.read() == content:
+                    return
+        except OSError:
+            pass
+        try:
+            with open(path, "w") as fh:
+                fh.write(content)
+        except OSError as exc:
+            LOG.debug("Cannot write %s: %s", path, exc)
 
     def on_connect(self, client, userdata, flags, rc, properties=None):
         code = getattr(rc, "value", rc)

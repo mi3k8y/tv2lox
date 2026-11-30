@@ -29,6 +29,9 @@ Tested with Panasonic TX-55GZ950E, Philips 75PML9506/12 and Samsung QE43LS03A (T
 2. Open the plugin → **Search TVs** → check name / MAC → **Save**.
 3. Switch the TV on and press **Pair**: enter the PIN shown on the TV (Panasonic, Philips) or accept the prompt (Samsung).
 
+### Coming from "TV Control"?
+Install TV2Lox **before** uninstalling the old TV Control plugin: the installer imports all TVs, settings and pairing keys, keeps the old MQTT topic (Loxone stays unchanged) and stops the old service. Then uninstall TV Control.
+
 ### TV settings
 - **Panasonic**: Network → TV Remote App Settings → enable; enable networked standby / “Power on by apps”; keep DMR (renderer) enabled – the plugin reads volume and power state from it.
 - **Philips**: enable “Switch on with Wi-Fi (WoWLAN)” to wake the TV from deep standby.

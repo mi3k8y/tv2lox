@@ -19,6 +19,10 @@ running() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
 case "$1" in
   start)
     if running; then echo "already running (pid $(cat "$PIDF"))"; exit 0; fi
+    # TV Control migrated to TV2Lox: make sure its old service does not hold port 8077
+    if grep -qs "Disabled by tv2lox" "$LBHOMEDIR/bin/plugins/tvcontrol/tvcontrol_ctl.sh"; then
+      pkill -f "plugins/tvcontrol/tvcontrol_service.py" 2>/dev/null && sleep 1
+    fi
     mkdir -p "$LOGDIR" "$DATA"
     nohup "$PY" "$BIN/tv2lox_service.py" --config "$CFG" --log "$LOG" >/dev/null 2>>"$LOGDIR/tv2lox_stderr.log" &
     echo $! > "$PIDF"

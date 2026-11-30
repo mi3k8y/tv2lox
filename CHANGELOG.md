@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 - 2026-11-30
+Seamless switch from the former "TV Control" (`tvcontrol`) plugin.
+- Installing TV2Lox while TV Control is still installed imports all TVs, settings and pairing keys (Panasonic, Philips, Samsung token) - no re-pairing. The old MQTT topic is kept, so Loxone needs no changes.
+- The old TV Control service is stopped and its autostart disabled (both use port 8077); uninstall TV Control afterwards.
+- The import runs only on a fresh TV2Lox install and never overwrites an existing TV2Lox configuration.
+- `mqtt_subscriptions.cfg` for the MQTT Gateway follows the configured topic.
+
 ## 0.5.0 - 2026-11-30
 Samsung The Frame: reliable Art Mode.
 - `art/on` wakes a TV in standby or deep sleep: Wake-on-LAN (repeated, broadcast + unicast), waits up to `wake_timeout` (20 s) until port 8002 and the REST API answer, then switches to Art Mode; from the normal TV picture it switches straight to Art. One retry after `art_retry_delay` (5 s); the error is reported in `last_error` / MQTT `error`.

@@ -19,3 +19,5 @@ jobs:
         run: |
           mosquitto -p 18830 -d ; sleep 1
           .venv/bin/python tests/test_integration.py
+      - name: Migration test (TV Control -> TV2Lox)
+        run: .venv/bin/python tests/test_migration.py

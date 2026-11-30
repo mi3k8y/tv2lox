@@ -5,7 +5,7 @@ P="${3:-tv2lox}"; LBHOMEDIR="${5:-$LBHOMEDIR}"
 [ -n "$LBHOMEDIR" ] || { echo "<FAIL> LBHOMEDIR unknown"; exit 2; }
 DATA="$LBHOMEDIR/data/plugins/$P"
 BIN="$LBHOMEDIR/bin/plugins/$P"
-chmod +x "$BIN/tv2lox_ctl.sh" "$BIN/tv2lox_service.py"
+chmod +x "$BIN/tv2lox_ctl.sh" "$BIN/tv2lox_service.py" "$BIN/migrate_from_tvcontrol.py"
 mkdir -p "$LBHOMEDIR/log/plugins/$P" "$DATA"
 if [ ! -x "$DATA/venv/bin/python3" ]; then
   echo "<INFO> Creating Python virtual environment in $DATA/venv"
@@ -18,6 +18,8 @@ if "$DATA/venv/bin/pip" install -q -r "$BIN/requirements.txt"; then
 else
   echo "<FAIL> pip install failed"; exit 2
 fi
+# One-time import of TVs + pairing keys from the former "TV Control" plugin (if still installed)
+[ -d "/tmp/${P}_upgrade" ] || python3 "$BIN/migrate_from_tvcontrol.py" "$LBHOMEDIR" "$P"
 chmod 600 "$LBHOMEDIR/config/plugins/$P/config.json" 2>/dev/null
 if [ ! -d "/tmp/${P}_upgrade" ]; then
   "$BIN/tv2lox_ctl.sh" restart
