@@ -14,7 +14,7 @@ from . import commands as cmdref, discovery, loxone
 from .drivers import BRANDS, DriverError, PairingRequired, create_driver
 
 LOG = logging.getLogger("tv2lox")
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 
 DEFAULT_CONFIG = {
     "http_port": 8077,

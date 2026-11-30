@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.2 - 2026-11-30
+- Removed the empty `templates` folder from the package; LoxBerry reported "TEMPLATE files: Not all file(s) could be installed successfully" (cosmetic, the plugin worked).
+
 ## 0.5.1 - 2026-11-30
 Seamless switch from the former "TV Control" (`tvcontrol`) plugin.
 - Installing TV2Lox while TV Control is still installed imports all TVs, settings and pairing keys (Panasonic, Philips, Samsung token) - no re-pairing. The old MQTT topic is kept, so Loxone needs no changes.
