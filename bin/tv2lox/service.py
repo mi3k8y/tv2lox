@@ -3,6 +3,7 @@ import copy
 import json
 import logging
 import os
+import queue
 import re
 import threading
 import time
@@ -14,7 +15,7 @@ from . import commands as cmdref, discovery, loxone
 from .drivers import BRANDS, DriverError, PairingRequired, create_driver
 
 LOG = logging.getLogger("tv2lox")
-VERSION = "0.5.2"
+VERSION = "0.5.3"
 
 DEFAULT_CONFIG = {
     "http_port": 8077,
@@ -27,6 +28,9 @@ DEFAULT_CONFIG = {
 }
 
 ID_RE = re.compile(r"^[a-z0-9_]{1,32}$")
+#: commands whose answer the caller needs, so they always run in the request itself
+SYNC_COMMANDS = ("pair", "pair_start", "pair_finish", "pin", "apps")
+TRUE_WORDS = ("1", "true", "yes", "on")
 
 
 def slugify(text):
@@ -127,6 +131,9 @@ class TV:
         self.last_poll = 0.0
         self.last_command = ""
         self.last_error = ""
+        self.queue = queue.Queue()
+        self.worker = None
+        self.worker_lock = threading.Lock()
 
     def start(self):
         self.thread.start()
@@ -160,6 +167,33 @@ class TV:
             self.wake.set()
 
         threading.Thread(target=later, daemon=True).start()
+
+    def submit(self, command, value=None):
+        """Queue a command and return at once. One worker per TV runs the queue in order.
+
+        Loxone gives a Virtual Output only a few seconds for the HTTP answer, while waking a TV
+        can take half a minute - so the caller must not wait for the TV.
+        """
+        command = (command or "").strip().lower().replace("-", "_")
+        if not hasattr(self.driver, "cmd_" + command):
+            raise DriverError("Unknown command '%s' for %s" % (command, self.cfg.get("brand")))
+        self.queue.put((command, value))
+        with self.worker_lock:
+            if self.worker is None or not self.worker.is_alive():
+                self.worker = threading.Thread(target=self._work, name="cmd-" + self.id, daemon=True)
+                self.worker.start()
+        return {"queued": True}
+
+    def _work(self):
+        while not self.stop.is_set():
+            try:
+                command, value = self.queue.get(timeout=2)
+            except queue.Empty:
+                continue
+            try:
+                self.execute(command, value)
+            except Exception:
+                pass  # execute() has logged it and published the error value
 
     def execute(self, command, value=None):
         command = (command or "").strip().lower()
@@ -293,16 +327,9 @@ class MqttBridge:
                 LOG.warning("MQTT command for unknown TV '%s'", tv_id)
                 return
             value = None if value in ("", None) else value
-            threading.Thread(target=self._run, args=(tv, command, value), daemon=True).start()
+            tv.submit(command, value)
         except Exception as exc:
             LOG.warning("Bad MQTT command %s=%s: %s", msg.topic, payload, exc)
-
-    @staticmethod
-    def _run(tv, command, value):
-        try:
-            tv.execute(command, value)
-        except Exception:
-            pass
 
     def publish(self, topic, value, retain=True):
         if self.client and self.connected:
@@ -500,8 +527,12 @@ def make_handler(manager, log_path):
             if p[0] == "cmd" and len(p) >= 3:
                 tv = self._tv(p[1])
                 value = "/".join(p[3:]) if len(p) > 3 else (query.get("value", [None])[0] or body.get("value"))
-                result = tv.execute(p[2], value)
-                return self._send(200, {"ok": True, "result": result})
+                wait = str(query.get("wait", [None])[0] or body.get("wait") or "").lower() in TRUE_WORDS
+                if wait or p[2].strip().lower() in SYNC_COMMANDS:
+                    return self._send(200, {"ok": True, "result": tv.execute(p[2], value)})
+                # default: answer at once, the TV is handled in the background (see TV.submit)
+                tv.submit(p[2], value)
+                return self._send(200, {"ok": True, "queued": True})
             if p[0] == "pair" and len(p) >= 3:
                 tv = self._tv(p[1])
                 if p[2] == "start":

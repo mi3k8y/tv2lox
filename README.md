@@ -55,6 +55,13 @@ Address `http://<loxberry>:8077`, commands (GET):
 
 The complete list per TV is in the plugin (**Command reference**) and as JSON at `/api/commands/<id>`.
 
+**Answer at once.** A command is only accepted and answered immediately with `{"ok":true,"queued":true}`; the TV is
+handled in the background and commands for one TV run one after another. This is what a Loxone Virtual Output needs:
+it waits only a few seconds for the answer, while waking a TV can take 20-60 s (before 0.5.3 Loxone reported the output
+as "Device Offline"). A command that fails later is reported in the TV status (`last_error`, MQTT topic `error`).
+Append `?wait=1` if a script needs the result: the answer then waits for the TV and carries the result or the error
+(HTTP 400, or 409 when pairing is required).
+
 ### Status
 - **MQTT**: `tv2lox/<id>/online|power|volume|mute|paired|ambilight|app|artmode|mode_num|error` (0/1, %). Subscribe `tv2lox/+/+` in the MQTT Gateway. Full JSON: `tv2lox/json/<id>`.
 - **Without MQTT**: Virtual HTTP Input on `http://<loxberry>:8077/api/tv/<id>` (template in the plugin) or a single value as text: `/api/tv/<id>/power`.

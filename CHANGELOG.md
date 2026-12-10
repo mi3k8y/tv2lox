@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.3 - 2026-12-10
+- HTTP commands (`/api/cmd/...`) are answered at once with `{"ok":true,"queued":true}` and carried out in the background.
+  Waking a TV (Wake-on-LAN, The Frame Art Mode) takes 20-60 s; a Loxone Virtual Output gave up long before the answer
+  and reported the output as "Device Offline" in the System Status.
+- One command queue per TV keeps the order of commands (HTTP and MQTT).
+- `?wait=1` (or `"wait": true` in a POST body) keeps the former behaviour: the answer waits for the TV and carries the
+  result or the error (HTTP 400 / 409). The web UI test buttons use it. A failed queued command is reported in
+  `last_error` and on the MQTT topic `error`.
+- Unknown TV or unknown command is still refused with HTTP 400.
+
 ## 0.5.2 - 2026-11-30
 - Removed the empty `templates` folder from the package; LoxBerry reported "TEMPLATE files: Not all file(s) could be installed successfully" (cosmetic, the plugin worked).
 

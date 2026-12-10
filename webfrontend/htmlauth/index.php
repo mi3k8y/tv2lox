@@ -158,7 +158,7 @@ function fillTestSelect() {
 document.addEventListener('change', function (e) { if (e.target.id === 't_tv') { document.getElementById('t_cmd').value = ''; fillTestSelect(); } });
 
 function cmd(id, c, v) {
-  return api('/api/cmd/' + id + '/' + c + (v != null && v !== '' ? '/' + encodeURIComponent(v) : ''))
+  return api('/api/cmd/' + id + '/' + c + (v != null && v !== '' ? '/' + encodeURIComponent(v) : '') + '?wait=1')
     .then(function (r) { msg(id + ': ' + c + ' ' + (v || '') + ' OK', true); setTimeout(refreshStatus, 1500); return r; })
     .catch(function (e) { msg(id + ': ' + e.message, false); throw e; });
 }
@@ -320,6 +320,7 @@ function renderHelp() {
     '<code>/api/cmd/&lt;id&gt;/power/on' + esc(key) + '</code>, <code>/api/cmd/&lt;id&gt;/volume/&lt;v&gt;' + esc(key) + '</code>, ' +
     '<code>/api/cmd/&lt;id&gt;/input/hdmi1</code>, <code>/api/cmd/&lt;id&gt;/key/&lt;KLÁVESA&gt;</code>, <code>/api/cmd/&lt;id&gt;/app/Netflix</code>, ' +
     '<code>/api/cmd/&lt;id&gt;/ambilight_color/&lt;v&gt;</code> (Philips, přímo výstup barevného bloku), <code>/api/cmd/&lt;id&gt;/art/on|off</code> (Samsung The Frame; <code>power/off</code> = vždy dlouhý stisk = úplné vypnutí; <code>art/on</code> TV v případě potřeby probudí přes Wake-on-LAN). Hotové šablony stáhneš u každé TV nahoře (Loxone Config → Virtuální výstupy → Import šablony).</p>' +
+    '<p>Příkaz se jen přijme a odpověď přijde hned (<code>"queued":true</code>), TV se ovládá na pozadí a příkazy pro jednu TV jdou po sobě. Případná chyba je ve stavu TV (<code>last_error</code>, topic <code>error</code>). S <code>?wait=1</code> odpověď počká na výsledek.</p>' +
     '<p><b>Stav přes MQTT</b>: topicy <code>' + esc(topic) + '/&lt;id&gt;/power|online|volume|mute|paired|ambilight|app|error</code> (0/1, %), u The Frame navíc <code>artmode</code> (0/1) a <code>mode_num</code> (0 vyp, 1 art, 2 TV), ' +
     'v MQTT Gateway přihlas <code>' + esc(topic) + '/+/+</code>. Příkazy: <code>' + esc(topic) + '/&lt;id&gt;/cmd/&lt;příkaz&gt;</code> s hodnotou v payloadu.</p>' +
     '<p><b>Stav bez MQTT</b>: virtuální HTTP vstup na <code>http://' + esc(host) + ':' + port + '/api/tv/&lt;id&gt;</code> (šablona XML nahoře).</p>';
